@@ -5,6 +5,8 @@ An ESP32 reads temperature, humidity and ambient light, publishes them as JSON o
 - **▶ Device simulation:** https://wokwi.com/projects/483765763000096769
 - **📊 Live dashboard:** https://olimiarc.github.io/esp32-iot-monitor/
 
+![Live dashboard](dashboard-screenshot.jpg)
+
 Start the simulation, open the dashboard, and the readings stream in within seconds. Change the DHT22 temperature in the simulator and watch the chart move. Click **On / Off / Auto** on the dashboard and watch the relay switch in the simulator.
 
 ## Architecture
