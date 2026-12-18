@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "author": "Olimi Archangel",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht1",
+      "top": -110,
+      "left": 160,
+      "attrs": {
+        "temperature": "27",
+        "humidity": "60"
+      }
+    },
+    {
+      "type": "wokwi-photoresistor-sensor",
+      "id": "ldr1",
+      "top": 190,
+      "left": 170,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "relay1",
+      "top": 40,
+      "left": 220,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led1",
+      "top": 20,
+      "left": 420,
+      "attrs": {
+        "color": "red",
+        "label": "LOAD"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 70,
+      "left": 370,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "esp:3V3",
+      "dht1:VCC",
+      "red",
+      []
+    ],
+    [
+      "esp:GND.1",
+      "dht1:GND",
+      "black",
+      []
+    ],
+    [
+      "esp:15",
+      "dht1:SDA",
+      "green",
+      []
+    ],
+    [
+      "esp:3V3",
+      "ldr1:VCC",
+      "red",
+      []
+    ],
+    [
+      "esp:GND.1",
+      "ldr1:GND",
+      "black",
+      []
+    ],
+    [
+      "esp:34",
+      "ldr1:AO",
+      "orange",
+      []
+    ],
+    [
+      "esp:5V",
+      "relay1:VCC",
+      "red",
+      []
+    ],
+    [
+      "esp:GND.2",
+      "relay1:GND",
+      "black",
+      []
+    ],
+    [
+      "esp:26",
+      "relay1:IN",
+      "yellow",
+      []
+    ],
+    [
+      "esp:5V",
+      "relay1:COM",
+      "red",
+      []
+    ],
+    [
+      "relay1:NO",
+      "r1:1",
+      "blue",
+      []
+    ],
+    [
+      "r1:2",
+      "led1:A",
+      "blue",
+      []
+    ],
+    [
+      "led1:C",
+      "esp:GND.2",
+      "black",
+      []
+    ]
+  ],
+  "dependencies": {}
+}

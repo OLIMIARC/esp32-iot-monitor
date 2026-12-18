@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 IoT Monitor — IRUGA</title>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#0d0f12; --card:#161a20; --line:#262c35; --text:#e8ecf1; --dim:#8a94a3; --accent:#c8ff00; --hot:#ff5c5c; --ok:#3ddc84; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:18px 24px; border-bottom:1px solid var(--line); flex-wrap:wrap; gap:10px; }
+  h1 { font-size:18px; margin:0; letter-spacing:.5px; }
+  h1 span { color:var(--accent); }
+  .pill { display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:99px; background:var(--card); border:1px solid var(--line); font-size:13px; color:var(--dim); }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--dim); }
+  .dot.on { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .dot.off { background:var(--hot); }
+  main { max-width:1100px; margin:0 auto; padding:24px; display:grid; gap:16px; grid-template-columns: repeat(4, 1fr); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  .label { font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); }
+  .value { font-size:34px; font-weight:650; margin-top:8px; font-variant-numeric: tabular-nums; }
+  .value small { font-size:15px; color:var(--dim); font-weight:400; margin-left:3px; }
+  .wide { grid-column: 1 / -1; }
+  .half { grid-column: span 2; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; align-items:center; }
+  button { background:#1f252e; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 16px; font-size:14px; cursor:pointer; }
+  button.active { background:var(--accent); color:#111; border-color:var(--accent); font-weight:600; }
+  input { background:#0f1216; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; width:90px; font-size:14px; }
+  .meta { font-size:13px; color:var(--dim); line-height:1.7; }
+  .meta b { color:var(--text); font-weight:500; }
+  canvas { max-height:280px; }
+  footer { text-align:center; color:var(--dim); font-size:12px; padding:20px; }
+  footer a { color:var(--accent); }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr 1fr; } .half { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>IRUGA</span> / ESP32 IoT Monitor</h1>
+  <div class="row" style="margin:0">
+    <span class="pill"><span class="dot" id="brokerDot"></span><span id="brokerTxt">Broker: connecting…</span></span>
+    <span class="pill"><span class="dot" id="devDot"></span><span id="devTxt">Device: unknown</span></span>
+  </div>
+</header>
+
+<main>
+  <div class="card"><div class="label">Temperature</div><div class="value" id="temp">--<small>°C</small></div></div>
+  <div class="card"><div class="label">Humidity</div><div class="value" id="hum">--<small>%</small></div></div>
+  <div class="card"><div class="label">Light</div><div class="value" id="light">--<small>%</small></div></div>
+  <div class="card"><div class="label">Relay</div><div class="value" id="relay">--</div></div>
+
+  <div class="card wide"><div class="label">Live readings</div><canvas id="chart"></canvas></div>
+
+  <div class="card half">
+    <div class="label">Relay control</div>
+    <div class="row">
+      <button data-mode="auto">Auto</button>
+      <button data-mode="on">On</button>
+      <button data-mode="off">Off</button>
+    </div>
+    <div class="row">
+      <span class="meta">Auto threshold</span>
+      <input id="thr" type="number" step="0.5" min="1" max="79"> <span class="meta">°C</span>
+      <button id="thrBtn">Set</button>
+    </div>
+    <div class="row">
+      <span class="meta">Publish every</span>
+      <input id="intv" type="number" min="2" max="3600"> <span class="meta">s</span>
+      <button id="intvBtn">Set</button>
+    </div>
+  </div>
+
+  <div class="card half">
+    <div class="label">Device</div>
+    <div class="meta" style="margin-top:10px">
+      ID: <b id="devId"></b><br>
+      Wi-Fi signal: <b id="rssi">--</b><br>
+      Uptime: <b id="uptime">--</b><br>
+      Messages received: <b id="seq">--</b><br>
+      Last update: <b id="last">--</b>
+    </div>
+  </div>
+</main>
+
+<footer>
+  Data flows ESP32 → MQTT (HiveMQ public broker) → this page over WebSockets.
+  Run the device: <a href="https://wokwi.com/projects/483765763000096769" id="simLink" target="_blank">live simulation</a> ·
+  <a href="https://github.com/OLIMIARC/esp32-iot-monitor" target="_blank">source</a>
+</footer>
+
+<script>
+const DEVICE = new URLSearchParams(location.search).get('device') || 'iruga-esp32-demo';
+const BASE = `iruga/${DEVICE}`;
+const $ = id => document.getElementById(id);
+$('devId').textContent = DEVICE;
+
+const MAX_POINTS = 60;
+const chart = new Chart($('chart'), {
+  type: 'line',
+  data: { labels: [], datasets: [
+    { label: 'Temperature °C', data: [], borderColor: '#ff8a3d', tension: .3, pointRadius: 0, yAxisID: 'y' },
+    { label: 'Humidity %',     data: [], borderColor: '#4dabf7', tension: .3, pointRadius: 0, yAxisID: 'y1' },
+    { label: 'Light %',        data: [], borderColor: '#c8ff00', tension: .3, pointRadius: 0, yAxisID: 'y1' },
+  ]},
+  options: {
+    animation: false, responsive: true, interaction: { mode: 'index', intersect: false },
+    plugins: { legend: { labels: { color: '#8a94a3' } } },
+    scales: {
+      x:  { ticks: { color: '#8a94a3', maxTicksLimit: 8 }, grid: { color: '#1e242c' } },
+      y:  { position: 'left',  ticks: { color: '#ff8a3d' }, grid: { color: '#1e242c' }, title: { display: true, text: '°C', color: '#8a94a3' } },
+      y1: { position: 'right', min: 0, max: 100, ticks: { color: '#4dabf7' }, grid: { drawOnChartArea: false }, title: { display: true, text: '%', color: '#8a94a3' } },
+    }
+  }
+});
+
+function fmtUptime(s) {
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return h ? `${h}h ${m}m` : m ? `${m}m ${sec}s` : `${sec}s`;
+}
+
+function setDevice(online) {
+  $('devDot').className = 'dot ' + (online ? 'on' : 'off');
+  $('devTxt').textContent = 'Device: ' + (online ? 'online' : 'offline');
+}
+
+const client = mqtt.connect('wss://broker.hivemq.com:8884/mqtt', {
+  clientId: 'iruga-dash-' + Math.random().toString(16).slice(2, 10),
+  reconnectPeriod: 3000,
+});
+
+client.on('connect', () => {
+  $('brokerDot').className = 'dot on';
+  $('brokerTxt').textContent = 'Broker: connected';
+  client.subscribe([`${BASE}/telemetry`, `${BASE}/status`, `${BASE}/state`]);
+});
+client.on('reconnect', () => { $('brokerDot').className = 'dot'; $('brokerTxt').textContent = 'Broker: reconnecting…'; });
+client.on('close',     () => { $('brokerDot').className = 'dot off'; $('brokerTxt').textContent = 'Broker: disconnected'; });
+
+client.on('message', (topic, payload) => {
+  const text = payload.toString();
+  if (topic.endsWith('/status')) { setDevice(text === 'online'); return; }
+
+  let d; try { d = JSON.parse(text); } catch { return; }
+
+  if (topic.endsWith('/state')) {
+    document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === d.mode));
+    if (document.activeElement !== $('thr'))  $('thr').value = d.threshold;
+    if (document.activeElement !== $('intv')) $('intv').value = d.interval;
+    $('relay').textContent = d.relay ? 'ON' : 'OFF';
+    return;
+  }
+
+  // telemetry
+  setDevice(true);
+  $('temp').innerHTML  = (d.temperature ?? '--') + '<small>°C</small>';
+  $('hum').innerHTML   = (d.humidity ?? '--') + '<small>%</small>';
+  $('light').innerHTML = d.light + '<small>%</small>';
+  $('relay').textContent = d.relay ? 'ON' : 'OFF';
+  $('relay').style.color = d.relay ? 'var(--accent)' : '';
+  $('rssi').textContent = d.rssi + ' dBm';
+  $('uptime').textContent = fmtUptime(d.uptime);
+  $('seq').textContent = d.seq;
+  $('last').textContent = new Date().toLocaleTimeString();
+
+  const ds = chart.data.datasets;
+  chart.data.labels.push(new Date().toLocaleTimeString());
+  ds[0].data.push(d.temperature); ds[1].data.push(d.humidity); ds[2].data.push(d.light);
+  if (chart.data.labels.length > MAX_POINTS) { chart.data.labels.shift(); ds.forEach(s => s.data.shift()); }
+  chart.update();
+});
+
+function send(cmd) { client.publish(`${BASE}/cmd`, JSON.stringify(cmd), { qos: 1 }); }
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => send({ relay: b.dataset.mode }));
+$('thrBtn').onclick  = () => send({ threshold: parseFloat($('thr').value) });
+$('intvBtn').onclick = () => send({ interval: parseInt($('intv').value, 10) });
+</script>
+</body>
+</html>
